@@ -3513,6 +3513,22 @@ func (s *testSessionIncSuite) TestNewRewrite(c *C) {
 			"select * from t1, t2 where t1.id = t2.id2 and c11 = 1 limit 10",
 			"SELECT COUNT(1) FROM (select * from t1, t2 where t1.id = t2.id2 and c11 = 1 limit 10)t",
 		},
+		// 保留WITH子句
+		{
+			"with g as (select id from t2 where c1 > 0) update t1 join g on t1.id = g.id set t1.c1 = 0 where t1.c1 > 1;",
+			"with g as (select id from t2 where c1 > 0) select * from t1 join g on t1.id = g.id where t1.c1 > 1",
+			"with g as (select id from t2 where c1 > 0) select count(*) from t1 join g on t1.id = g.id where t1.c1 > 1",
+		},
+		{
+			"with g as (select id from t2 where c1 > 0) delete t1 from t1 join g on t1.id = g.id where t1.c1 > 1;",
+			"with g as (select id from t2 where c1 > 0) select * from t1 join g on t1.id = g.id where t1.c1 > 1",
+			"with g as (select id from t2 where c1 > 0) select count(*) from t1 join g on t1.id = g.id where t1.c1 > 1",
+		},
+		{
+			"insert into t1(id,c1) with recursive n(i) as (select 1 union all select i + 1 from n where i < 3) select i, i from n where i > 0;",
+			"with recursive n(i) as (select 1 from dual union all select i + 1 from n where i < 3) select i, i from n where i > 0",
+			"with recursive n(i) as (select 1 from dual union all select i + 1 from n where i < 3) select count(*) from n where i > 0",
+		},
 	}
 
 	for _, row := range sqls {

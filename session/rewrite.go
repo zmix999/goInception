@@ -72,6 +72,7 @@ func (rw *Rewrite) RewriteDML2Select() error {
 // delete2Select 将 Delete 语句改写成 Select
 func delete2Select(stmt *sqlparser.Delete) string {
 	newSQL := &sqlparser.Select{
+		With: stmt.With,
 		SelectExprs: []sqlparser.SelectExpr{
 			new(sqlparser.StarExpr),
 		},
@@ -86,6 +87,7 @@ func delete2Select(stmt *sqlparser.Delete) string {
 // update2Select 将 Update 语句改写成 Select
 func update2Select(stmt *sqlparser.Update) string {
 	newSQL := &sqlparser.Select{
+		With: stmt.With,
 		SelectExprs: []sqlparser.SelectExpr{
 			new(sqlparser.StarExpr),
 		},
@@ -127,6 +129,8 @@ func (rw *Rewrite) select2Count() string {
 		}
 
 		newSQL := &sqlparser.Select{
+			// 保留WITH子句, 否则CTE名称会被当作实体表
+			With: stmt.With,
 			SelectExprs: []sqlparser.SelectExpr{
 				&sqlparser.AliasedExpr{
 					Expr: &sqlparser.CountStar{},
