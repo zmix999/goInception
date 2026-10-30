@@ -272,6 +272,9 @@ type session struct {
 	// 是否检查歧义性. 在group by/order by时忽略该检查,其他时候正常开启
 	checkAmbiguous bool
 
+	// 当前可见的WITH子句(CTE), 由内向外查找
+	cteScopes []*cteScope
+
 	// masking 语法树解析功能
 	maskingFields []MaskingFieldInfo
 

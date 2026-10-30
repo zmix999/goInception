@@ -7186,6 +7186,8 @@ func (s *session) checkInsert(node *ast.InsertStmt, sql string) {
 
 	// insert select 语句
 	if node.Select != nil {
+		defer s.enterWith(withOf(node.Select), true)()
+
 		sel, ok := node.Select.(*ast.SelectStmt)
 		if !ok {
 			if u, ok := node.Select.(*ast.SetOprStmt); ok {
@@ -7319,16 +7321,6 @@ func (s *session) getTableList(tableList []*ast.TableSource, cmmonTable string) 
 	for _, tblSource := range tableList {
 		tblName, ok := tblSource.Source.(*ast.TableName)
 		if ok {
-			if tblName.Name.O == cmmonTable {
-				t := &TableInfo{
-					Schema: tblName.Schema.O,
-					Name:   tblName.Name.O,
-					AsName: tblSource.AsName.O,
-					IsCte:  true,
-				}
-				tableInfoList = append(tableInfoList, t.copy())
-				return tableInfoList, haveNewTable
-			}
 			t := s.getTableFromCache(tblName.Schema.O, tblName.Name.O, true)
 			if t != nil {
 				if tblSource.AsName.L != "" {
@@ -7374,6 +7366,8 @@ func (s *session) subSelectColumns(node ast.ResultSetNode) (int, error) {
 			return 0, errors.New("no from clause")
 		}
 
+		defer s.enterWith(sel.With, false)()
+
 		var tableList []*ast.TableSource
 		tableList = extractTableList(sel.From.TableRefs, tableList)
 
@@ -7384,7 +7378,7 @@ func (s *session) subSelectColumns(node ast.ResultSetNode) (int, error) {
 			if !ok {
 				continue
 			}
-			if tblName.Schema.L == "" {
+			if tblName.Schema.L == "" && s.lookupCte(tblName.Name.L) == nil {
 				tblName.Schema = model.NewCIStr(s.dbName)
 			}
 			t := s.getTableFromCache(tblName.Schema.O, tblName.Name.O, true)
@@ -7492,12 +7486,10 @@ func (s *session) getSubSelectColumns(node ast.ResultSetNode) []string {
 				}
 			}
 		} else {
+			defer s.enterWith(sel.With, false)()
+
 			var tableList []*ast.TableSource
-			if sel.With != nil {
-				tableList = extractTableList(sel.With.CTEs[0].Query.Query, tableList)
-			} else {
-				tableList = extractTableList(sel.From.TableRefs, tableList)
-			}
+			tableList = extractTableList(sel.From.TableRefs, tableList)
 
 			for _, f := range sel.Fields.Fields {
 				if f.WildCard == nil {
@@ -7520,7 +7512,7 @@ func (s *session) getSubSelectColumns(node ast.ResultSetNode) []string {
 						for _, tblSource := range tableList {
 							tblName, ok := tblSource.Source.(*ast.TableName)
 							if ok {
-								if tblName.Schema.L == "" {
+								if tblName.Schema.L == "" && s.lookupCte(tblName.Name.L) == nil {
 									tblName.Schema = model.NewCIStr(s.dbName)
 								}
 								t := s.getTableFromCache(tblName.Schema.O, tblName.Name.O, true)
@@ -8880,13 +8872,9 @@ func (s *session) checkUpdate(node *ast.UpdateStmt, sql string) {
 		}
 	}
 
+	defer s.enterWith(node.With, true)()
+
 	var tableList []*ast.TableSource
-	var commonTableInfoList string
-
-	if node.With != nil {
-		commonTableInfoList = node.With.CTEs[0].Name.O
-	}
-
 	tableList = extractTableList(node.TableRefs.TableRefs, tableList)
 
 	var tableInfoList []*TableInfo
@@ -8911,10 +8899,6 @@ func (s *session) checkUpdate(node *ast.UpdateStmt, sql string) {
 				tableInfoList = append(tableInfoList, t)
 			}
 			continue
-		}
-
-		if tblName.Name.O == commonTableInfoList {
-			return
 		}
 
 		t := s.getTableFromCache(tblName.Schema.O, tblName.Name.O, true)
@@ -9026,7 +9010,7 @@ func (s *session) checkUpdate(node *ast.UpdateStmt, sql string) {
 			// 	s.checkItem(node.TableRefs.TableRefs.On.Expr, tableInfoList)
 			// }
 
-			s.checkItem(node.Where, tableInfoList, commonTableInfoList)
+			s.checkItem(node.Where, tableInfoList, "")
 
 			// 如果没有表结构,或者新增表 or 新增列时,不做explain
 			if !s.hasError() && !s.myRecord.TableInfo.IsNew && !s.myRecord.TableInfo.IsNewColumns && !haveNewTable {
@@ -9310,13 +9294,9 @@ func (s *session) checkDelete(node *ast.DeleteStmt, sql string) {
 	// 	return
 	// }
 
+	defer s.enterWith(node.With, true)()
+
 	var tableList []*ast.TableSource
-	var commonTableInfoList string
-
-	if node.With != nil {
-		commonTableInfoList = node.With.CTEs[0].Name.O
-	}
-
 	tableList = extractTableList(node.TableRefs.TableRefs, tableList)
 
 	// var tableInfoList []*TableInfo
@@ -9338,7 +9318,7 @@ func (s *session) checkDelete(node *ast.DeleteStmt, sql string) {
 	// 	}
 	// }
 
-	tableInfoList, hasNew := s.getTableList(tableList, commonTableInfoList)
+	tableInfoList, hasNew := s.getTableList(tableList, "")
 
 	if node.Tables == nil {
 		if s.myRecord.TableInfo == nil && len(tableInfoList) > 0 {
@@ -9384,13 +9364,13 @@ func (s *session) checkDelete(node *ast.DeleteStmt, sql string) {
 	}
 
 	if node.TableRefs.TableRefs.On != nil {
-		s.checkItem(node.TableRefs.TableRefs.On.Expr, tableInfoList, commonTableInfoList)
+		s.checkItem(node.TableRefs.TableRefs.On.Expr, tableInfoList, "")
 	}
 	// if node.BeforeFrom {
 	// 	s.checkItem(node.TableRefs.TableRefs.On.Expr, tableInfoList)
 	// }
 	if s.myRecord.TableInfo != nil && !s.hasError() {
-		s.checkItem(node.Where, tableInfoList, commonTableInfoList)
+		s.checkItem(node.Where, tableInfoList, "")
 	}
 
 	if !s.hasError() {
@@ -10069,6 +10049,9 @@ func (s *session) getTriggerFromCache(db string, triggerName string, reportNotEx
 
 func (s *session) getTableFromCache(db string, tableName string, reportNotExists bool) *TableInfo {
 	if db == "" {
+		if t := s.lookupCte(tableName); t != nil {
+			return t
+		}
 		db = s.dbName
 	}
 
@@ -10294,6 +10277,7 @@ func (s *session) checkSelectItem(node ast.ResultSetNode,
 
 	switch x := node.(type) {
 	case *ast.SetOprStmt:
+		defer s.enterWith(withOf(x), true)()
 		stmt := x.SelectList
 		for _, sel := range stmt.Selects[:len(stmt.Selects)-1] {
 			switch selectStmt := sel.(type) {
@@ -10315,18 +10299,6 @@ func (s *session) checkSelectItem(node ast.ResultSetNode,
 		}
 
 	case *ast.SelectStmt:
-		var tableList []*ast.TableSource
-		if x.From != nil {
-			tableList = extractTableList(x.From.TableRefs, tableList)
-			for _, tblSource := range tableList {
-				switch x := tblSource.Source.(type) {
-				case *ast.TableName:
-					if x.Name.O == cmmonTable {
-						return nil
-					}
-				}
-			}
-		}
 		return s.checkSubSelectItem(x, outerTables)
 
 	case *ast.Join:
@@ -10406,13 +10378,11 @@ func (s *session) checkSelectItem(node ast.ResultSetNode,
 func (s *session) checkSubSelectItem(node *ast.SelectStmt, outerTables []*TableInfo) []*TableInfo {
 	log.Debug("checkSubSelectItem")
 
+	defer s.enterWith(node.With, true)()
+
 	var tableList []*ast.TableSource
 	if node.From != nil {
-		if node.With != nil {
-			tableList = extractTableList(node.With.CTEs[0].Query.Query, tableList)
-		} else {
-			tableList = extractTableList(node.From.TableRefs, tableList)
-		}
+		tableList = extractTableList(node.From.TableRefs, tableList)
 
 		s.checkTableAliasDuplicate(node.From.TableRefs, make(map[string]interface{}))
 	}
