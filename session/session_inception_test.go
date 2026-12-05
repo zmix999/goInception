@@ -2657,6 +2657,76 @@ func (s *testSessionIncSuite) TestDelete(c *C) {
 	s.testErrorCode(c, sql)
 }
 
+// TestWithClause CTE引用按虚拟表审核, 其余检查照常进行
+func (s *testSessionIncSuite) TestWithClause(c *C) {
+	saved := config.GetGlobalConfig().Inc
+	defer func() {
+		config.GetGlobalConfig().Inc = saved
+	}()
+
+	config.GetGlobalConfig().Inc.CheckInsertField = false
+	config.GetGlobalConfig().IncLevel.ErWithInsertField = 0
+	config.GetGlobalConfig().Inc.CheckDMLWhere = true
+
+	tables := `create table t1(id int primary key,c1 int);
+		create table t2(id int primary key,c1 int);`
+
+	// update ... join cte: 不再跳过where、列等检查
+	sql = tables + `with g as (select id from t2 where c1 > 0)
+		update t1 join g on t1.id = g.id set t1.c1 = 0;`
+	s.testErrorCode(c, sql,
+		session.NewErr(session.ER_NO_WHERE_CONDITION))
+
+	sql = tables + `with g as (select id from t2 where c1 > 0)
+		update t1 join g on t1.id = g.id set t1.c1 = 0 where t1.c1 > 1;`
+	s.testErrorCode(c, sql)
+
+	sql = tables + `with g as (select id from t2 where c1 > 0)
+		update t1 join g on t1.id = g.nocol set t1.c1 = 0 where t1.c1 > 1;`
+	s.testErrorCode(c, sql,
+		session.NewErr(session.ER_COLUMN_NOT_EXISTED, "g.nocol"))
+
+	// cte的列名列表
+	sql = tables + `with g(k) as (select id from t2 where c1 > 0)
+		update t1 join g on t1.id = g.k set t1.c1 = 0 where t1.c1 > 1;`
+	s.testErrorCode(c, sql)
+
+	// cte中引用的表同样检查
+	sql = tables + `with g as (select id from t3 where c1 > 0)
+		update t1 join g on t1.id = g.id set t1.c1 = 0 where t1.c1 > 1;`
+	s.testErrorCode(c, sql,
+		session.NewErr(session.ER_TABLE_NOT_EXISTED_ERROR, "test_inc.t3"),
+		session.NewErr(session.ER_COLUMN_NOT_EXISTED, "id"),
+		session.NewErr(session.ER_COLUMN_NOT_EXISTED, "c1"))
+
+	// 多个cte, 名称不区分大小写
+	sql = tables + `with a as (select id from t2), G as (select id from a)
+		update t1 join g on t1.id = g.id set t1.c1 = 0 where t1.c1 > 1;`
+	s.testErrorCode(c, sql)
+
+	// delete ... join cte
+	sql = tables + `with g as (select id from t2 where c1 > 0)
+		delete t1 from t1 join g on t1.id = g.id;`
+	s.testErrorCode(c, sql,
+		session.NewErr(session.ER_NO_WHERE_CONDITION))
+
+	sql = tables + `with g as (select id from t2 where c1 > 0)
+		delete t1 from t1 join g on t1.id = g.id where t1.c1 > 1;`
+	s.testErrorCode(c, sql)
+
+	// insert ... with recursive: cte名称不是实体表
+	sql = tables + `insert into t1(id,c1)
+		with recursive n(i) as (select 1 union all select i + 1 from n where i < 3)
+		select i, i from n where i > 0;`
+	s.testErrorCode(c, sql)
+
+	// select: cte之外的表照常检查
+	sql = tables + `with g as (select id from t2)
+		select g.id, t1.nocol from g join t1 on g.id = t1.id where t1.c1 > 1;`
+	s.testErrorCode(c, sql,
+		session.NewErr(session.ER_COLUMN_NOT_EXISTED, "t1.nocol"))
+}
+
 func (s *testSessionIncSuite) TestCreateDataBase(c *C) {
 	config.GetGlobalConfig().Inc.EnableDropDatabase = false
 	// 不存在
@@ -3512,6 +3582,22 @@ func (s *testSessionIncSuite) TestNewRewrite(c *C) {
 			"update t1,t2 set t1.c1=t2.c1 where t1.id=t2.id2 and c11=1 limit 10;",
 			"select * from t1, t2 where t1.id = t2.id2 and c11 = 1 limit 10",
 			"SELECT COUNT(1) FROM (select * from t1, t2 where t1.id = t2.id2 and c11 = 1 limit 10)t",
+		},
+		// 保留WITH子句
+		{
+			"with g as (select id from t2 where c1 > 0) update t1 join g on t1.id = g.id set t1.c1 = 0 where t1.c1 > 1;",
+			"with g as (select id from t2 where c1 > 0) select * from t1 join g on t1.id = g.id where t1.c1 > 1",
+			"with g as (select id from t2 where c1 > 0) select count(*) from t1 join g on t1.id = g.id where t1.c1 > 1",
+		},
+		{
+			"with g as (select id from t2 where c1 > 0) delete t1 from t1 join g on t1.id = g.id where t1.c1 > 1;",
+			"with g as (select id from t2 where c1 > 0) select * from t1 join g on t1.id = g.id where t1.c1 > 1",
+			"with g as (select id from t2 where c1 > 0) select count(*) from t1 join g on t1.id = g.id where t1.c1 > 1",
+		},
+		{
+			"insert into t1(id,c1) with recursive n(i) as (select 1 union all select i + 1 from n where i < 3) select i, i from n where i > 0;",
+			"with recursive n(i) as (select 1 from dual union all select i + 1 from n where i < 3) select i, i from n where i > 0",
+			"with recursive n(i) as (select 1 from dual union all select i + 1 from n where i < 3) select count(*) from n where i > 0",
 		},
 	}
 
