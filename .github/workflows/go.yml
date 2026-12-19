@@ -75,6 +75,7 @@ jobs:
         run: |
           sudo cp ./bin/pt-online-schema-change  /usr/local/bin/pt-online-schema-change
           sudo chmod +x /usr/local/bin/pt-online-schema-change
+          sudo apt-get update
           sudo apt-get install libdbi-perl libdbd-mysql-perl
 
       - name: Install gh-ost

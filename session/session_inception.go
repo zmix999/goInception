@@ -9197,7 +9197,7 @@ func (s *session) checkFieldItem(name *ast.ColumnName, tables []*TableInfo) bool
 			return true
 		}
 		if t.IsVirtFunc {
-			return  true
+			return true
 		}
 		if name.Table.L != "" {
 			if name.Table.L != "" && (db == "" || strings.EqualFold(t.Schema, db)) &&
@@ -10365,8 +10365,8 @@ func (s *session) checkSelectItem(node ast.ResultSetNode,
 		}
 	case *ast.FuncCallExpr:
 		t := &TableInfo{
-			Schema: "",
-			IsVirtFunc:   true,
+			Schema:     "",
+			IsVirtFunc: true,
 		}
 		return []*TableInfo{t}
 	default:
@@ -10427,8 +10427,8 @@ func (s *session) checkSubSelectItem(node *ast.SelectStmt, outerTables []*TableI
 			}
 		case *ast.FuncCallExpr:
 			t := &TableInfo{
-				Schema: "",
-				IsVirtFunc:   true,
+				Schema:     "",
+				IsVirtFunc: true,
 			}
 			tableInfoList = append(tableInfoList, t)
 		default:

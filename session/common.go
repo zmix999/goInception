@@ -348,7 +348,7 @@ type TableInfo struct {
 	// row size limit
 	RowSize int
 	// CTE 公共表达式
-	IsCte   bool
+	IsCte bool
 	// JSON Table Functions
 	IsVirtFunc bool
 }
@@ -1158,6 +1158,10 @@ func IsBit(val interface{}) bool {
 	case []byte:
 		return false
 	case string:
+		value, _ := types.ToString(v)
+		if value[len(value)-1:] == "\x00" || value[len(value)-1:] == "\x01" {
+			return true
+		}
 		return false
 	default:
 		value, _ := types.ToString(v)
