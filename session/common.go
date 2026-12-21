@@ -1159,6 +1159,9 @@ func IsBit(val interface{}) bool {
 		return false
 	case string:
 		value, _ := types.ToString(v)
+		if len(value) == 0 {
+			return false
+		}
 		if value[len(value)-1:] == "\x00" || value[len(value)-1:] == "\x01" {
 			return true
 		}
